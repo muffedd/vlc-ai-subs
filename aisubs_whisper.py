@@ -294,6 +294,14 @@ def main():
     mirror_file = sys.argv[5] if len(sys.argv) > 5 else None
     srt_requested = sys.argv[6] if len(sys.argv) > 6 and sys.argv[6].strip() else None
 
+    # Any-language translation: the engine transcribes in the spoken language and
+    # core.translate turns the finished cues into the target language. English
+    # (or no target) keeps the engine's own translate-to-English path.
+    from core.translate import target_language
+    translate_to = target_language() if task == "translate" else None
+    if translate_to:
+        task = "transcribe"
+
     if debug:
         _log_debug(f"args: media={media_path!r} model={model_name!r} lang={language!r} task={task!r}")
 
@@ -454,8 +462,22 @@ def main():
     # arrived as single lines of up to 100 characters against a 42-character cap.
     # Re-applying the quality pass restores the wrapping and re-checks the
     # standards; it is idempotent for text that already satisfies them.
+    if segments and translate_to:
+        from core.translate import lang_name, pick_translator, translate_segments
+        engine_name = pick_translator()
+        emitter.emit({"type": "status",
+                      "msg": f"Translating to {lang_name(translate_to)} ({engine_name})..."})
+        try:
+            segments, used = translate_segments(segments, language, translate_to, engine_name)
+            emitter.emit({"type": "status", "msg": f"Translated to {lang_name(translate_to)} with {used}."})
+        except Exception as exc:  # keep the transcript rather than lose the run
+            _log_debug("translation failed:\n" + traceback.format_exc())
+            emitter.emit({"type": "status",
+                          "msg": f"Translation failed ({friendly_error(exc)}); "
+                                 "saving the original-language subtitles."})
+            translate_to = None
     if segments:
-        segments = apply_quality(segments, language=language)
+        segments = apply_quality(segments, language=translate_to or language)
     if not segments:
         msg = ("No speech detected — skipping SRT." if raw_empty
                else "All segments filtered by the hallucination blocklist — skipping SRT.")

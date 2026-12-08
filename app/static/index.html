@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Subtitles</title>
+  <meta name="color-scheme" content="light dark">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+  <header class="top">
+    <div class="wrap">
+      <span class="logo" aria-hidden="true">CC</span>
+      <span class="brand">AI Subtitles</span>
+    </div>
+  </header>
+
+  <main id="main" class="wrap" tabindex="-1">
+    <h1>Make subtitles for any video</h1>
+    <p class="lead">Choose a video, pick the languages, and press one button. You get a subtitle file (.srt) that works in VLC, YouTube, Premiere and more.</p>
+
+    <form id="form" novalidate>
+      <!-- Step 1 -->
+      <section class="card" aria-labelledby="s1">
+        <h2 id="s1"><span class="num" aria-hidden="true">1</span>Choose your video</h2>
+        <div id="drop" class="drop">
+          <p class="drop-title">Drop a video here</p>
+          <p class="hint">or</p>
+          <button type="button" id="pick" class="btn secondary">Choose a video…</button>
+          <input type="file" id="file" accept="video/*,audio/*,.mkv" class="sr-only" tabindex="-1" aria-hidden="true">
+        </div>
+        <p id="chosen" class="chosen" hidden>
+          <span class="tick" aria-hidden="true">✓</span>
+          <span><strong id="chosen-name"></strong><span id="chosen-note" class="hint"></span></span>
+          <button type="button" id="change" class="link">Change</button>
+        </p>
+        <div id="upload" class="upload" hidden>
+          <label for="upload-bar">Copying the video into the app…</label>
+          <progress id="upload-bar" max="100" value="0"></progress>
+        </div>
+      </section>
+
+      <!-- Step 2 -->
+      <section class="card" aria-labelledby="s2">
+        <h2 id="s2"><span class="num" aria-hidden="true">2</span>Pick the languages</h2>
+        <div class="grid">
+          <div class="field">
+            <label for="spoken">Language spoken in the video</label>
+            <select id="spoken" name="spoken"></select>
+          </div>
+          <div class="field">
+            <label for="subtitles">Subtitles in</label>
+            <select id="subtitles" name="subtitles"></select>
+          </div>
+        </div>
+      </section>
+
+      <!-- Step 3 -->
+      <section class="card" aria-labelledby="s3">
+        <h2 id="s3"><span class="num" aria-hidden="true">3</span>Choose how to make them</h2>
+        <fieldset class="choices">
+          <legend class="sr-only">How to make the subtitles</legend>
+          <label class="choice">
+            <input type="radio" name="engine" value="online" checked>
+            <span class="choice-body">
+              <span class="choice-title">Fast, online</span>
+              <span class="hint">Done in about a minute. Needs a free Groq key. Your audio is sent to Groq.</span>
+            </span>
+          </label>
+          <label class="choice">
+            <input type="radio" name="engine" value="private">
+            <span class="choice-body">
+              <span class="choice-title">Private, on this computer</span>
+              <span class="hint">Nothing leaves your computer. Slower, and needs the full setup.</span>
+            </span>
+          </label>
+        </fieldset>
+
+        <div id="key-box" class="key" hidden>
+          <label for="key">Your Groq key</label>
+          <p class="hint" id="key-help">Get one free at <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a> (opens in a new tab). Paste it here once. It stays on this computer.</p>
+          <div class="row">
+            <input type="password" id="key" autocomplete="off" spellcheck="false" aria-describedby="key-help" placeholder="gsk_…">
+            <button type="button" id="save-key" class="btn secondary">Save key</button>
+          </div>
+        </div>
+        <p id="key-ok" class="ok" hidden tabindex="-1"><span aria-hidden="true">✓</span> Groq key saved. <button type="button" id="change-key" class="link">Change key</button></p>
+      </section>
+
+      <p id="form-error" class="error" role="alert" hidden></p>
+      <button type="submit" id="go" class="btn primary big">Make subtitles</button>
+    </form>
+
+    <!-- Working / result -->
+    <section id="work" class="card work" aria-labelledby="work-title" hidden tabindex="-1">
+      <h2 id="work-title">Making your subtitles…</h2>
+      <p id="work-file" class="hint"></p>
+      <progress id="bar" max="100" aria-labelledby="work-title" aria-describedby="status"></progress>
+      <p id="status" class="status" aria-live="polite">Starting…</p>
+      <p id="preview" class="preview" hidden><span class="hint">Latest line:</span> <span id="preview-text" lang=""></span></p>
+      <div class="row" id="work-actions">
+        <button type="button" id="cancel" class="btn secondary">Stop</button>
+      </div>
+    </section>
+
+    <section id="done" class="card done" aria-labelledby="done-title" hidden tabindex="-1">
+      <h2 id="done-title"><span aria-hidden="true">✓ </span>Your subtitles are ready</h2>
+      <p id="done-info"></p>
+      <div class="row">
+        <a id="download" class="btn primary" href="/api/download" download>Download subtitles (.srt)</a>
+        <button type="button" id="open" class="btn secondary">Show in folder</button>
+        <button type="button" id="again" class="btn ghost">Make another</button>
+      </div>
+      <p class="hint">Tip: keep the .srt file next to the video with the same name, and VLC shows it on its own.</p>
+    </section>
+
+    <section id="failed" class="card failed" aria-labelledby="failed-title" hidden tabindex="-1">
+      <h2 id="failed-title">That didn't work</h2>
+      <p id="failed-msg" role="alert"></p>
+      <div class="row">
+        <button type="button" id="retry" class="btn primary">Try again</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <p class="hint">Open source under the MIT licence. Built on <a href="https://github.com/chethan62/vlc-ai-subs" target="_blank" rel="noopener">vlc-ai-subs</a>.</p>
+  </footer>
+  <script src="app.js"></script>
+</body>
+</html>

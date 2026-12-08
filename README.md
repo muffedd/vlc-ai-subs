@@ -6,6 +6,68 @@ or real-time on-screen captions.
 
 [Upstream](https://github.com/voidrlm/vlc-ai-subs) · [Install](#quick-start) · [Engine](#engine) · [Models](#models) · [Env vars](#environment-variables)
 
+> **This fork** ([muffedd/vlc-ai-subs](https://github.com/muffedd/vlc-ai-subs)) adds three things on top of
+> [chethan62/vlc-ai-subs](https://github.com/chethan62/vlc-ai-subs):
+> a simple **AI Subtitles app** that anyone can use, a **Groq** cloud engine (no GPU needed),
+> and **translation into any language** (not only English).
+
+## The easy way: AI Subtitles app (no code)
+
+A small app that opens in your web browser. No terminal, no settings files.
+
+**Windows**
+
+1. Install [Python 3](https://www.python.org/downloads/) (tick **Add Python to PATH**) and FFmpeg
+   (open PowerShell and type `winget install ffmpeg`).
+2. [Download this project as a ZIP](https://github.com/muffedd/vlc-ai-subs/archive/refs/heads/main.zip) and unzip it.
+3. Double-click **`Start AI Subtitles.bat`**. Your browser opens the app.
+
+**macOS / Linux:** run `./start-app.sh`.
+
+Then:
+
+1. **Choose your video** (or drag it onto the page).
+2. **Pick the languages**: the language spoken in the video, and the language you want the subtitles in.
+3. **Choose how to make them**:
+   - **Fast, online**: uses Groq. Needs a free key from [console.groq.com/keys](https://console.groq.com/keys).
+     Paste it once in the app. Your audio is sent to Groq.
+   - **Private, on this computer**: nothing leaves your computer. Needs the full setup
+     ([Quick Start](#quick-start)) and is slower.
+4. Press **Make subtitles**. When it is done, press **Download subtitles (.srt)**.
+   If you chose the video with the button, the `.srt` is also saved next to the video, so VLC shows it on its own.
+
+The app runs only on your computer (`http://127.0.0.1:8765`) and is built for keyboard and
+screen-reader use (labelled fields, visible focus, live progress updates, light and dark mode,
+reduced-motion support; axe-core finds no WCAG 2.1 AA issues).
+
+## Groq engine (cloud)
+
+Pick **Engine → Groq** in the VLC dialog (or `VSCL_AISUBS_BACKEND=groq`). It sends the audio,
+in 10-minute MP3 pieces, to Whisper large-v3 on [Groq](https://console.groq.com/docs/speech-to-text)
+and shifts each piece's timestamps back into place. No GPU and no model download.
+
+- Key: set `GROQ_API_KEY` (Windows: `setx GROQ_API_KEY "gsk_..."`, then restart VLC) or put it
+  in `groq_key.txt` in this folder. `groq_key.txt` is git-ignored.
+- Model: `GROQ_WHISPER_MODEL` (`whisper-large-v3` default; `whisper-large-v3-turbo` is faster
+  but cannot translate, so translate runs always use large-v3).
+- Groq's free tier has hourly and daily audio limits; on HTTP 429 the engine waits and retries.
+
+## Translate into any language
+
+**Task → Translate** now goes to the language in **Translate to** (an ISO code: `ta`, `hi`,
+`fr`, `ja`…). `en` keeps the old behaviour (the engine's own translate-to-English path).
+For any other target, the engine transcribes in the spoken language and the finished cues are
+translated; timestamps never change. If translation fails, you still get the subtitles in the
+spoken language.
+
+| Translator | How | Needs |
+|---|---|---|
+| `groq` | An LLM on Groq (`GROQ_TRANSLATE_MODEL`, default `openai/gpt-oss-120b`), 30 lines per call, line count checked | Groq key, internet |
+| `offline` | NLLB-200 or M2M-100 on this computer (`translate_runner.py` in `venv-whisperx`) | the model from `install-nllb-model.sh` / `install-m2m-model.sh`, and a set spoken language (not `auto`) |
+| `auto` (default) | `groq` when a key is set, else `offline` | |
+
+NLLB-200 is CC-BY-NC-4.0 (non-commercial); set `VSCL_AISUBS_NLLB_FAMILY=m2m100` for the MIT-licensed M2M-100.
+
 ## Features
 
 | | |
@@ -629,7 +691,7 @@ Models are downloaded from Hugging Face on first use (cached in `~/.cache/huggin
 
 | Variable | Values | Default | Applies to |
 |----------|--------|---------|------------|
-| `VSCL_AISUBS_BACKEND` | `whisperx` \| `parakeet` \| `whispercpp` (alias `whisper_cpp`) \| `crispasr` \| `auto` | `auto` | backend selection |
+| `VSCL_AISUBS_BACKEND` | `whisperx` \| `parakeet` \| `whispercpp` (alias `whisper_cpp`) \| `crispasr` \| `groq` \| `auto` | `auto` | backend selection |
 | `VSCL_AISUBS_DEVICE` | `cuda` \| `cpu` | auto | WhisperX (runner); `cpu` = `-ng` for whisper.cpp |
 | `VSCL_AISUBS_PARAKEET_CHUNK` | seconds (5–600) | 30 | Parakeet chunk length — smaller = less RAM, larger = fewer seams |
 | `VSCL_AISUBS_VAD_MODEL` | path, or `none`/`off`/`0`/`no` to disable | `~/.local/share/sherpa-onnx/models/` | where the VAD model lives; absent or disabled = no VAD |
@@ -637,6 +699,12 @@ Models are downloaded from Hugging Face on first use (cached in `~/.cache/huggin
 | `VSCL_AISUBS_COMPUTE` | `int8_float16` \\| `int8_float32` \\| `float16` \\| `float32` \\| `int8` | per device | WhisperX (runner) |
 | `VSCL_AISUBS_MODEL_CACHE` | directory path | `~/.cache/huggingface` | WhisperX (runner) |
 | `VSCL_AISUBS_NLLB` | `1` \| `0` | `1` | translate task (0 = Whisper translate) |
+| `VSCL_AISUBS_TARGET_LANG` | language code (`ta`, `hi`, `fr`…) | `en` | translate task: target language |
+| `VSCL_AISUBS_TRANSLATOR` | `auto` \| `groq` \| `offline` | `auto` | any-language translation |
+| `GROQ_API_KEY` | your key | unset | Groq engine and translator (or `groq_key.txt`) |
+| `GROQ_WHISPER_MODEL` | `whisper-large-v3` \| `whisper-large-v3-turbo` | `whisper-large-v3` | Groq engine |
+| `GROQ_TRANSLATE_MODEL` | a Groq chat model id | `openai/gpt-oss-120b` | Groq translator |
+| `AISUBS_APP_PORT` | port number | `8765` | AI Subtitles app |
 | `VSCL_AISUBS_NLLB_MODEL` | directory path | `~/.local/share/vlc-ai-subs/nllb-200-distilled-1.3B-int8` | translate task |
 | `VSCL_AISUBS_NLLB_FAMILY` | `nllb` \| `m2m100` | `nllb` | cascade model family (m2m100 = MIT) |
 | `VSCL_AISUBS_BLOCKLIST` | `1` \| `0` | `1` | hallucination-phrase filter (research §2.2) |

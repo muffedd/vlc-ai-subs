@@ -70,6 +70,7 @@ local ENGINES = {
     { "parakeet",   "Parakeet (fastest; v2 English / v3 25 languages)" },
     { "whispercpp", "whisper.cpp (Vulkan - AMD/Intel GPUs)" },
     { "crispasr",   "CrispASR (ggml: Parakeet/Cohere/Canary by VRAM)" },
+    { "groq",       "Groq (cloud Whisper large-v3, needs GROQ_API_KEY)" },
 }
 local MODELS = {
     { "recommended",    "Recommended (auto)" },
@@ -81,15 +82,21 @@ local MODELS = {
     { "large-v3-turbo", "large-v3-turbo (fast + accurate)" },
 }
 local TASKS = {
-    { "translate",  "Translate to English" },
+    { "translate",  "Translate (to the language below)" },
     { "transcribe", "Transcribe (same language)" },
+}
+local TRANSLATORS = {
+    { "auto",    "Auto (Groq if a key is set, else offline)" },
+    { "groq",    "Groq LLM (cloud, needs GROQ_API_KEY)" },
+    { "offline", "Offline NLLB/M2M (model must be installed)" },
 }
 local MODES = {
     { "srt",      "Generate & Load SRT" },
     { "realtime", "Real-time OSD" },
 }
-local SETTING_KEYS = { "engine", "model", "language", "task", "mode" }
-local engine_map, model_map, task_map, mode_map = {}, {}, {}, {}
+local SETTING_KEYS = { "engine", "model", "language", "task", "mode", "target", "translator" }
+local engine_map, model_map, task_map, mode_map, translator_map = {}, {}, {}, {}, {}
+local target_input, translator_dropdown = nil, nil
 
 -- Polling state (set by start_generation, used by poll_progress)
 local _poll_tmp      = nil
@@ -238,22 +245,29 @@ function create_dialog()
     task_dropdown = dlg:add_dropdown(2, 4, 2, 1)
     task_map = fill_dropdown(task_dropdown, TASKS, saved.task)
 
-    dlg:add_label("Mode:", 1, 5, 1, 1)
-    mode_dropdown = dlg:add_dropdown(2, 5, 2, 1)
+    dlg:add_label("Translate to:", 1, 5, 1, 1)
+    target_input = dlg:add_text_input(saved.target or "en", 2, 5, 2, 1)
+
+    dlg:add_label("Translator:", 1, 6, 1, 1)
+    translator_dropdown = dlg:add_dropdown(2, 6, 2, 1)
+    translator_map = fill_dropdown(translator_dropdown, TRANSLATORS, saved.translator)
+
+    dlg:add_label("Mode:", 1, 7, 1, 1)
+    mode_dropdown = dlg:add_dropdown(2, 7, 2, 1)
     mode_map = fill_dropdown(mode_dropdown, MODES, saved.mode)
 
     -- Generate + Cancel share a row; VLC shrinks dialogs, so every widget gets
     -- an explicit col/row/hspan/vspan.
-    dlg:add_button("Generate", start_generation, 1, 6, 2, 1)
-    dlg:add_button("Cancel",   cancel_run,       3, 6, 1, 1)
+    dlg:add_button("Generate", start_generation, 1, 8, 2, 1)
+    dlg:add_button("Cancel",   cancel_run,       3, 8, 1, 1)
     -- VLC 3.x gives an extension NO way to schedule anything (no vlc.timer, no
     -- var callback — measured, and it is what extension.c opens), so the dialog
     -- cannot notice the run finishing on its own. This button IS the tick: it
     -- calls poll_progress, which reads the mirror file and loads the SRT once
     -- the run is done. Click it any time; it is a no-op while a run is going.
-    dlg:add_button("Load SRT", load_srt_now, 1, 8, 3, 1)
+    dlg:add_button("Load SRT", load_srt_now, 1, 10, 3, 1)
 
-    status_label  = dlg:add_label("Ready. Play a media file and click Generate.", 1, 7, 3, 1)
+    status_label  = dlg:add_label("Ready. Play a media file and click Generate.", 1, 9, 3, 1)
     -- VLC 3.0.23's dialog widget set is add_button add_check_box add_dropdown
     -- add_html add_image add_item add_label add_list add_node add_password
     -- add_spin_icon add_subitem add_subnode add_subtitle add_subtitle_mrl
@@ -261,14 +275,14 @@ function create_dialog()
     -- "attempt to call method 'add_progress_bar' (a nil value)" and aborted
     -- create_dialog() there, so details_label, cue_label, debug_field and
     -- dlg:show() never ran. Every later use is nil-guarded, so detect it.
-    progress_bar  = dlg.add_progress_bar and dlg:add_progress_bar(0, 1, 8, 3, 1) or nil
-    details_label = dlg:add_label("", 1, 9, 3, 1)
-    cue_label     = dlg:add_label("", 1, 10, 3, 1)
+    progress_bar  = dlg.add_progress_bar and dlg:add_progress_bar(0, 1, 10, 3, 1) or nil
+    details_label = dlg:add_label("", 1, 11, 3, 1)
+    cue_label     = dlg:add_label("", 1, 12, 3, 1)
     -- A TEXT INPUT, not a label: VLC sizes the dialog to its widest label, and
     -- the launch command is ~290 chars — as a label it stretched the dialog to
     -- 2250 px on a 1920 px screen (measured). A field has a bounded width, so
     -- the command stays there in full: click it and copy it to a terminal.
-    debug_field   = dlg:add_text_input("", 1, 11, 3, 1)
+    debug_field   = dlg:add_text_input("", 1, 13, 3, 1)
     dlg:show()
 end
 
@@ -309,6 +323,7 @@ end
 function get_model_name() return picked(model_dropdown, model_map) end
 function get_task()       return picked(task_dropdown, task_map) end
 function get_mode()       return picked(mode_dropdown, mode_map) end
+function get_translator() return picked(translator_dropdown, translator_map) end
 function get_engine()     return picked(engine_dropdown, engine_map) end
 
 -- ── Parakeet model variants (mirror of core/parakeet_models.py) ──────────
@@ -417,6 +432,7 @@ function engine_label(engine)
     if engine == "parakeet" then return "Parakeet" end
     if engine == "whispercpp" then return "whisper.cpp" end
     if engine == "crispasr" then return "CrispASR" end
+    if engine == "groq" then return "Groq" end
     if engine == "auto" then return "Auto" end
     return "WhisperX"
 end
@@ -686,6 +702,10 @@ function load_settings()
     out.model  = on_list(out.model, names_of(MODELS))
     out.task   = on_list(out.task, names_of(TASKS))
     out.mode   = on_list(out.mode, names_of(MODES))
+    out.translator = on_list(out.translator, names_of(TRANSLATORS))
+    if out.target and not is_language_code(out.target) then
+        out.target = nil
+    end
     if out.language and not is_language_code(out.language) then
         out.language = nil
     end
@@ -871,6 +891,18 @@ function start_generation()
     end
     local task      = get_task()
     local mode      = get_mode()
+    local target    = (target_input and target_input:get_text()) or "en"
+    if target == "" then target = "en" end
+    if not is_language_code(target) then
+        set_status("Error: invalid target language code: " .. target)
+        return
+    end
+    local translator = get_translator()
+    -- A non-English target: the engine only transcribes, core/translate.py
+    -- translates the cues afterwards. So the engine rules see "transcribe".
+    local any_lang = task == "translate" and string.lower(target) ~= "en"
+        and not string.match(string.lower(target), "^en%-")
+    local engine_task = any_lang and "transcribe" or task
     local tmp_file  = get_temp_file()
 
     -- Write sentinel so we can detect if Python started writing.
@@ -896,16 +928,16 @@ function start_generation()
     local engine_choice = get_engine()
     -- Auto/Parakeet resolve to an engine that can actually do this run (Parakeet
     -- has no translation and no detection); engine_note explains a substitution.
-    local engine, engine_note = engine_for(engine_choice, language, task)
+    local engine, engine_note = engine_for(engine_choice, language, engine_task)
     -- Parakeet ignores the model dropdown (its weights are fixed; the variant
     -- follows the language), so show the model that actually runs instead of a
     -- WhisperX size name that has nothing to do with the engine.
-    local fixed_model = { parakeet = "parakeet-tdt-0.6b-v2" }
+    local fixed_model = { parakeet = "parakeet-tdt-0.6b-v2", groq = "whisper-large-v3" }
     local shown_model = fixed_model[engine] or model
     -- Remember the dialog choices (not the substitution) for the next session.
     save_settings({
         engine = engine_choice, model = model, language = language,
-        task = task, mode = mode,
+        task = task, mode = mode, target = target, translator = translator,
     })
     -- Realtime-OSD mode: write the SRT to a writable temp path (never next
     -- to the media, and immune to read-only media dirs). "Generate & Load"
@@ -932,13 +964,16 @@ function start_generation()
             -- the child process via WScript.Shell's environment instead.
             vf:write('sh.Environment("PROCESS")("VSCL_AISUBS_BACKEND") = "' .. engine .. '"\n')
         end
+        vf:write('sh.Environment("PROCESS")("VSCL_AISUBS_TARGET_LANG") = "' .. target .. '"\n')
+        vf:write('sh.Environment("PROCESS")("VSCL_AISUBS_TRANSLATOR") = "' .. translator .. '"\n')
         vf:write('sh.Run "' .. vbs_cmd .. '", 0, False\n')  -- 0=hidden, False=don't wait
         vf:close()
         cmd = 'wscript.exe /nologo "' .. vbs_file .. '"'
     else
-        local env_prefix = ""
+        local env_prefix = "VSCL_AISUBS_TARGET_LANG=" .. target ..
+            " VSCL_AISUBS_TRANSLATOR=" .. translator .. " "
         if engine ~= "" then
-            env_prefix = "VSCL_AISUBS_BACKEND=" .. engine .. " "
+            env_prefix = env_prefix .. "VSCL_AISUBS_BACKEND=" .. engine .. " "
         end
         cmd = string.format('%s%s -u %s %s %s %s %s %s %s --debug',
             env_prefix, shq(python), shq(script), shq(media_path), shq(model),
@@ -994,6 +1029,9 @@ function start_generation()
         if engine == "parakeet" then
             -- A CPU engine measured 7.5x (sherpa int8) to 10x on film audio.
             _poll_est_total = math.ceil(_poll_duration * 0.1)
+        elseif engine == "groq" then
+            -- Cloud: upload + Groq's ~100x realtime; a rough guess.
+            _poll_est_total = math.ceil(_poll_duration * 0.05) + 5
         else
             _poll_est_total = math.ceil(_poll_duration * 0.5)
         end

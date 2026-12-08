@@ -9,6 +9,7 @@ Engines
   whispercpp   whisper.cpp: the Vulkan path that accelerates on AMD and Intel
                GPUs as well as NVIDIA, with a CPU fallback.
   crispasr     CrispASR: one ggml binary, model by VRAM tier, CTC aligner.
+  groq         Whisper large-v3 on Groq's cloud API (needs GROQ_API_KEY).
 
 Selection
   VSCL_AISUBS_BACKEND unset / "auto" → hardware policy (see _auto_backend)
@@ -30,6 +31,7 @@ _ENGINES = {
     "parakeet": ("backends.parakeet", "ParakeetBackend", "Parakeet"),
     "whispercpp": ("backends.whispercpp", "WhisperCppBackend", "whisper.cpp"),
     "crispasr": ("backends.crispasr", "CrispAsrBackend", "CrispASR"),
+    "groq": ("backends.groq_backend", "GroqBackend", "Groq"),
 }
 
 _INSTALL_HINT = {
@@ -43,6 +45,10 @@ _INSTALL_HINT = {
     ),
     "whispercpp": "./install-whisper-cpp.sh",
     "crispasr": "./install-crispasr.sh",
+    "groq": (
+        "set the GROQ_API_KEY environment variable (or put the key in groq_key.txt "
+        "in the vlc-ai-subs folder); ffmpeg must be on PATH"
+    ),
 }
 
 # Pre-fork engine names still found in the wild / in old docs.
